@@ -56,7 +56,6 @@ static constexpr float NEAREST = -1.0f;
 
 // Algorithm parameters
 static constexpr float alpha = 1.1f;
-static constexpr uint ef_construction = 10;
 
 /* simplify and unify my_safe_alloca usage */
 #define MAX_ALLOCA_SZ 4096
@@ -374,17 +373,19 @@ class MHNSW_Share {
   size_t vec_len = 0;
   size_t byte_len = 0;
   Atomic_relaxed<double> ef_power{0.6};  // for the bloom filter size heuristic
-  Atomic_relaxed<float> diameter{0};     // for the generosity heuristic
   FVectorNode *start = 0;
   const uint tref_len;
   const uint gref_len;
   const uint M;
+  const uint ef_construction;
   distance_kind metric;
 
   MHNSW_Share(TABLE *t)
       : tref_len(t->file->ref_length),
         gref_len(t->hlindex->file->ref_length),
         M(static_cast<uint>(t->s->key_info[t->s->keys].vector_m)),
+        ef_construction(static_cast<uint>(
+            t->s->key_info[t->s->keys].vector_ef_construction)),
         metric((distance_kind)t->s->key_info[t->s->keys].vector_distance) {
     mysql_rwlock_init(PSI_INSTRUMENT_ME, &commit_lock);
     mysql_mutex_init(PSI_INSTRUMENT_ME, &cache_lock, MY_MUTEX_INIT_FAST);
@@ -765,17 +766,6 @@ static int update_second_degree_neighbors(MHNSW_Share *ctx, TABLE *graph,
   return 0;
 }
 
-static inline float generous_furthest(const Queue<Visited> &q, float maxd,
-                                      float g) {
-  float d0 = maxd * g / 2;
-  float d = q.top()->distance_to_target;
-  float k = 5;
-  float x = (d - d0) / d0;
-  float sigmoid =
-      k * x / std::sqrt(1 + (k * k - 1) * x * x);  // or any other sigmoid
-  return d * (1 + (g - 1) / 2 * (1 - sigmoid));
-}
-
 /*
   @param[in/out] inout    in: start nodes, out: result nodes
 */
@@ -788,17 +778,14 @@ static int search_layer(MHNSW_Share *ctx, TABLE *graph, const FVector *target,
   Queue<Visited> candidates, best;
   bool skip_deleted;
   uint ef = result_size;
-  float generosity = 1.1f + ctx->M / 500.0f;
 
   if (construction) {
     skip_deleted = false;
-    if (ef > 1) ef = std::max(ef_construction, ef);
   } else {
     skip_deleted = layer == 0;
     if (ef > 1 || layer == 0) ef = std::max(get_ef_search(graph->in_use), ef);
   }
 
-  // WARNING! heuristic here
   const double est_heuristic = 8 * std::sqrt(ctx->max_neighbors(layer));
   const uint est_size =
       static_cast<uint>(est_heuristic * std::pow(ef, ctx->ef_power));
@@ -808,21 +795,18 @@ static int search_layer(MHNSW_Share *ctx, TABLE *graph, const FVector *target,
   best.init(ef, true, Visited::cmp);
 
   assert(inout->num <= result_size);
-  float max_distance = ctx->diameter;
   for (size_t i = 0; i < inout->num; i++) {
     Visited *v = visited.create(inout->links[i]);
-    max_distance = std::max(max_distance, v->distance_to_target);
     candidates.safe_push(v); /* MDEV-35745 */
     if ((skip_deleted && v->node->deleted) || threshold > NEAREST) continue;
     best.push(v);
   }
 
-  float furthest_best = best.is_empty()
-                            ? FLT_MAX
-                            : generous_furthest(best, max_distance, generosity);
   while (candidates.elements()) {
     const Visited &cur = *candidates.pop();
-    if (cur.distance_to_target > furthest_best && best.is_full())
+    float furthest =
+        best.is_empty() ? FLT_MAX : best.top()->distance_to_target;
+    if (cur.distance_to_target > furthest && best.is_full())
       break;  // All possible candidates are worse than what we have
 
     visited.flush();
@@ -839,23 +823,17 @@ static int search_layer(MHNSW_Share *ctx, TABLE *graph, const FVector *target,
         Visited *v = visited.create(links[i]);
         if (v->distance_to_target <= threshold) continue;
         if (!best.is_full()) {
-          max_distance = std::max(max_distance, v->distance_to_target);
           candidates.safe_push(v); /* MDEV-35745 */
           if (skip_deleted && v->node->deleted) continue;
           best.push(v);
-          furthest_best = generous_furthest(best, max_distance, generosity);
-        } else if (v->distance_to_target < furthest_best) {
-          candidates.safe_push(v);
+        } else if (v->distance_to_target < best.top()->distance_to_target) {
+          candidates.safe_push(v); /* MDEV-35745 */
           if (skip_deleted && v->node->deleted) continue;
-          if (v->distance_to_target < best.top()->distance_to_target) {
-            best.replace_top(v);
-            furthest_best = generous_furthest(best, max_distance, generosity);
-          }
+          best.replace_top(v);
         }
       }
     }
   }
-  set_if_bigger(ctx->diameter, max_distance);  // not atomic, but it's ok
   if (ef > 1 && visited.count * 2 > est_size) {
     double ef_power =
         std::log(visited.count * 2 / est_heuristic) / std::log(ef);
@@ -1216,6 +1194,8 @@ std::unique_ptr<dd::Table> create_dd_table(THD *thd, const char *table_name,
   /* Options for vector */
   hlindex_options->set("__vector_m__", key->vector_m);
   hlindex_options->set("__vector_distance__", key->vector_distance);
+  hlindex_options->set("__vector_ef_construction__",
+                       key->vector_ef_construction);
   /* fieldnr is started from 0 during creating. but we record the number of
   ordinal_position in dd::Index_element */
   hlindex_options->set("__vector_column__", key->key_part->fieldnr + 1);
@@ -1308,7 +1288,8 @@ int mhnsw_insert(TABLE *table, KEY *keyinfo) {
   Scope_guard guard_mem{
       [thd, saved_mem_root]() { thd->mem_root = saved_mem_root; }};
 
-  const size_t max_found = ctx->max_neighbors(0);
+  const size_t max_found =
+      std::max<size_t>(ctx->max_neighbors(0), ctx->ef_construction);
   Neighborhood candidates;
   candidates.init(new (thd->mem_root) FVectorNode *[max_found + 7], max_found);
   candidates.links[candidates.num++] = ctx->start;
@@ -1334,8 +1315,9 @@ int mhnsw_insert(TABLE *table, KEY *keyinfo) {
 
   for (; cur_layer >= 0; cur_layer--) {
     uint max_neighbors = ctx->max_neighbors(cur_layer);
-    if ((err = search_layer(ctx, graph, target->vec, NEAREST, max_neighbors,
-                            cur_layer, &candidates, true)) > 0)
+    if ((err = search_layer(ctx, graph, target->vec, NEAREST,
+                            ctx->ef_construction, cur_layer, &candidates,
+                            true)) > 0)
       goto func_end;
 
     if ((err = select_neighbors(ctx, graph, cur_layer, *target, candidates, 0,

@@ -79,6 +79,7 @@ class KEY_CREATE_INFO {
   bool is_visible = true;
   uint vector_m = UINT_MAX;
   uint vector_distance = UINT_MAX;
+  uint vector_ef_construction = UINT_MAX;
 
   KEY_CREATE_INFO() = default;
 

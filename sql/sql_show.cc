@@ -2626,7 +2626,7 @@ bool store_create_info(THD *thd, Table_ref *table_list, String *packet,
 static void store_key_options(THD *thd, String *packet, TABLE *table,
                               KEY *key_info) {
   bool foreign_db_mode = (thd->variables.sql_mode & MODE_ANSI) != 0;
-  char *end, buff[40];
+  char *end, buff[80];
 
   if (!foreign_db_mode) {
     /*
@@ -2649,7 +2649,8 @@ static void store_key_options(THD *thd, String *packet, TABLE *table,
 
     if (key_info->flags & HA_VECTOR) {
       uint len = vidx::hnsw::index_options_print(
-          key_info->vector_distance, key_info->vector_m, buff, sizeof(buff));
+          key_info->vector_distance, key_info->vector_m,
+          key_info->vector_ef_construction, buff, sizeof(buff));
 
       packet->append(buff, len);
     }

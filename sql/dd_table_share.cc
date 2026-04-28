@@ -1425,8 +1425,15 @@ static bool fill_index_from_dd(THD *thd, TABLE_SHARE *share,
     assert(idx_options.exists("__vector_m__"));
     idx_options.get("__vector_distance__", &keyinfo->vector_distance);
     idx_options.get("__vector_m__", &keyinfo->vector_m);
+    if (idx_options.exists("__vector_ef_construction__"))
+      idx_options.get("__vector_ef_construction__",
+                      &keyinfo->vector_ef_construction);
+    else
+      keyinfo->vector_ef_construction = vidx::hnsw::EF_CONSTRUCTION_DEF;
     assert(vidx::validate_index_option_distance(keyinfo->vector_distance));
     assert(vidx::hnsw::validate_index_option_m(keyinfo->vector_m));
+    assert(vidx::hnsw::validate_index_option_ef_construction(
+        keyinfo->vector_ef_construction));
   }
 
   // Read comment

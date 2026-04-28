@@ -7350,7 +7350,10 @@ static bool prepare_key(
               thd, &(key_info->vector_distance),
               key->key_create_info.vector_distance) ||
           vidx::hnsw::copy_index_option_m(thd, &(key_info->vector_m),
-                                          key->key_create_info.vector_m)) {
+                                          key->key_create_info.vector_m) ||
+          vidx::hnsw::copy_index_option_ef_construction(
+              thd, &(key_info->vector_ef_construction),
+              key->key_create_info.vector_ef_construction)) {
         my_error(ER_VECTOR_INDEX_USAGE, MYF(0), "Invalid options.");
         return true;
       }
@@ -15286,6 +15289,8 @@ bool prepare_fields_and_keys(THD *thd, const dd::Table *src_table, TABLE *table,
         key_type = KEYTYPE_VECTOR;
         key_create_info.vector_m = key_info->vector_m;
         key_create_info.vector_distance = key_info->vector_distance;
+        key_create_info.vector_ef_construction =
+            key_info->vector_ef_construction;
       } else
         key_type = KEYTYPE_MULTIPLE;
 

@@ -829,6 +829,7 @@ static const SYMBOL symbols[] = {
     {SYM("DISTANCE", DISTANCE_SYM)},
     {SYM("EUCLIDEAN", EUCLIDEAN_SYM)},
     {SYM("COSINE", COSINE_SYM)},
+    {SYM("EF_CONSTRUCTION", EF_CONSTRUCTION_SYM)},
     /*
       Place keywords that accept optimizer hints below this comment.
     */

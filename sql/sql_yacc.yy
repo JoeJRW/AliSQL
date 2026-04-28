@@ -1429,6 +1429,7 @@ void warn_on_deprecated_user_defined_collation(
 %token<lexer.keyword>  DISTANCE_SYM         1302         /* MYSQL */
 %token<lexer.keyword>  EUCLIDEAN_SYM        1303         /* MYSQL */
 %token<lexer.keyword>  COSINE_SYM           1304         /* MYSQL */
+%token<lexer.keyword>  EF_CONSTRUCTION_SYM  1305         /* MYSQL */
 
 /*
   Resolve column attribute ambiguity -- force precedence of "UNIQUE KEY" against
@@ -8013,6 +8014,7 @@ vector_index_option:
           common_index_option
         | M_SYM opt_equal ulong_num { $$= NEW_PTN PT_index_vector_m($3); }
         | DISTANCE_SYM opt_equal vector_distance_name { $$= NEW_PTN PT_index_vector_distance($3); }
+        | EF_CONSTRUCTION_SYM opt_equal ulong_num { $$= NEW_PTN PT_index_vector_ef_construction($3); }
         ;
 
 vector_distance_name:
@@ -15702,6 +15704,7 @@ ident_keywords_unambiguous:
         | DISTANCE_SYM
         | EUCLIDEAN_SYM
         | COSINE_SYM
+        | EF_CONSTRUCTION_SYM
         | SERIALIZABLE_SYM
         | SERIAL_SYM
         | SERVER_SYM

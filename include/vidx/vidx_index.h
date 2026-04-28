@@ -56,10 +56,11 @@ bool check_vector_ddl_and_rewrite_sql(THD *thd, Alter_info *alter_info,
                                       TABLE *table);
 
 namespace hnsw {
-uint index_options_print(const uint distance, const uint m, char *buf,
-                         uint buf_len);
+uint index_options_print(const uint distance, const uint m,
+                         const uint ef_construction, char *buf, uint buf_len);
 
 bool copy_index_option_m(THD *thd, uint *to, const uint from);
+bool copy_index_option_ef_construction(THD *thd, uint *to, const uint from);
 }  // namespace hnsw
 
 bool copy_index_option_distance(THD *thd, uint *to, const uint from);

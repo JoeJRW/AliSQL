@@ -78,6 +78,14 @@ static MYSQL_THDVAR_UINT(
     nullptr, nullptr, hnsw::M_DEF, hnsw::M_MIN, hnsw::M_MAX, 1);
 
 static MYSQL_THDVAR_UINT(
+    hnsw_default_ef_construction, PLUGIN_VAR_RQCMDARG,
+    "Number of candidate neighbors evaluated during index construction. "
+    "Larger values mean slower INSERTs but higher graph quality and better "
+    "search accuracy",
+    nullptr, nullptr, hnsw::EF_CONSTRUCTION_DEF, hnsw::EF_CONSTRUCTION_MIN,
+    hnsw::EF_CONSTRUCTION_MAX, 1);
+
+static MYSQL_THDVAR_UINT(
     hnsw_ef_search, PLUGIN_VAR_RQCMDARG,
     "Larger values mean slower SELECTs but more accurate results. "
     "Defines the minimal number of result candidates to look for in the "
@@ -92,9 +100,13 @@ static MYSQL_SYSVAR_ULONGLONG(hnsw_cache_size, hnsw::max_cache_size,
                               1024 * 1024, ULONG_LONG_MAX, 1);
 
 static SYS_VAR *sys_vars[] = {
-    MYSQL_SYSVAR(disabled),        MYSQL_SYSVAR(default_distance),
-    MYSQL_SYSVAR(hnsw_default_m),  MYSQL_SYSVAR(hnsw_ef_search),
-    MYSQL_SYSVAR(hnsw_cache_size), nullptr};
+    MYSQL_SYSVAR(disabled),
+    MYSQL_SYSVAR(default_distance),
+    MYSQL_SYSVAR(hnsw_default_m),
+    MYSQL_SYSVAR(hnsw_default_ef_construction),
+    MYSQL_SYSVAR(hnsw_ef_search),
+    MYSQL_SYSVAR(hnsw_cache_size),
+    nullptr};
 
 static struct st_mysql_storage_engine daemon = {MYSQL_DAEMON_INTERFACE_VERSION};
 
@@ -414,13 +426,16 @@ bool check_vector_ddl_and_rewrite_sql(THD *thd, Alter_info *alter_info,
 namespace hnsw {
 uint get_ef_search(THD *thd) { return THDVAR(thd, hnsw_ef_search); }
 
-uint index_options_print(const uint distance, const uint m, char *buf,
-                         uint buf_len) {
+uint index_options_print(const uint distance, const uint m,
+                         const uint ef_construction, char *buf, uint buf_len) {
   assert(validate_index_option_distance(distance));
   assert(validate_index_option_m(m));
+  assert(validate_index_option_ef_construction(ef_construction));
 
-  uint len = snprintf(buf, buf_len, " M=%d DISTANCE=%s" RDS_COMMENT_VIDX_END, m,
-                      distance_names[distance]);
+  uint len =
+      snprintf(buf, buf_len,
+               " M=%d EF_CONSTRUCTION=%d DISTANCE=%s" RDS_COMMENT_VIDX_END, m,
+               ef_construction, distance_names[distance]);
 
   if (len >= buf_len) {
     return buf_len - 1;
@@ -431,12 +446,25 @@ uint index_options_print(const uint distance, const uint m, char *buf,
 
 bool copy_index_option_m(THD *thd, uint *to, const uint from) {
   if (from == UINT_MAX) {
-    /* distance is not set. */
     *to = THDVAR(thd, hnsw_default_m);
     return false;
   }
 
   if (!validate_index_option_m(from)) {
+    return true;
+  }
+
+  *to = from;
+  return false;
+}
+
+bool copy_index_option_ef_construction(THD *thd, uint *to, const uint from) {
+  if (from == UINT_MAX) {
+    *to = THDVAR(thd, hnsw_default_ef_construction);
+    return false;
+  }
+
+  if (!validate_index_option_ef_construction(from)) {
     return true;
   }
 
@@ -788,6 +816,11 @@ bool build_hlindex_key(THD *thd, TABLE_SHARE *table_share,
 
   hlindex_dd->options().get("__vector_m__", &(vec_key->vector_m));
   hlindex_dd->options().get("__vector_distance__", &(vec_key->vector_distance));
+  if (hlindex_dd->options().exists("__vector_ef_construction__"))
+    hlindex_dd->options().get("__vector_ef_construction__",
+                              &(vec_key->vector_ef_construction));
+  else
+    vec_key->vector_ef_construction = EF_CONSTRUCTION_DEF;
   hlindex_dd->options().get("__vector_column__", &(key_part->fieldnr));
   Field *field = key_part->field = table_share->field[key_part->fieldnr - 1];
   key_part->key_part_flag = 0;

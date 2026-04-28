@@ -93,7 +93,8 @@ static const std::set<String_type> default_valid_option_keys = {
     "__hlindexes__",
     "__vector_column__",
     "__vector_m__",
-    "__vector_distance__"};
+    "__vector_distance__",
+    "__vector_ef_construction__"};
 
 ///////////////////////////////////////////////////////////////////////////
 // Abstract_table_impl implementation.

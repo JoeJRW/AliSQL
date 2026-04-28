@@ -162,6 +162,7 @@ class KEY {
   /** Options of vector index */
   uint vector_distance{0};
   uint vector_m{0};
+  uint vector_ef_construction{0};
 
   /**
     @retval true if this is a functional index (at least one of the key parts

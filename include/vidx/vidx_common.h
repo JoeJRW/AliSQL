@@ -53,6 +53,14 @@ static constexpr uint M_MIN = 3;
 static inline bool validate_index_option_m(const uint option) {
   return option <= M_MAX && option >= M_MIN;
 }
+
+static constexpr uint EF_CONSTRUCTION_DEF = 64;
+static constexpr uint EF_CONSTRUCTION_MAX = 4000;
+static constexpr uint EF_CONSTRUCTION_MIN = 1;
+
+static inline bool validate_index_option_ef_construction(const uint option) {
+  return option <= EF_CONSTRUCTION_MAX && option >= EF_CONSTRUCTION_MIN;
+}
 }  // namespace hnsw
 
 static inline bool validate_index_option_distance(const uint option) {

@@ -2222,6 +2222,8 @@ typedef PT_index_option<bool, &KEY_CREATE_INFO::is_visible> PT_index_visibility;
 typedef PT_index_option<uint, &KEY_CREATE_INFO::vector_m> PT_index_vector_m;
 typedef PT_index_option<uint, &KEY_CREATE_INFO::vector_distance>
     PT_index_vector_distance;
+typedef PT_index_option<uint, &KEY_CREATE_INFO::vector_ef_construction>
+    PT_index_vector_ef_construction;
 
 /**
   The data structure (B-tree, Hash, etc) used for an index is called
